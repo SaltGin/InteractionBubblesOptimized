@@ -1,6 +1,6 @@
-# Interaction Bubbles Optimized
+# Interaction Bubbles - Performance Patch
 
-This repository contains the source code for Interaction Bubbles Optimized, a lightweight Harmony patch for Jaxe’s [Interaction Bubbles](https://steamcommunity.com/sharedfiles/filedetails/?id=1516158345). It reduces the time RimWorld spends processing speech bubbles while preserving their appearance, settings and controls.
+This lightweight Harmony patch requires Jaxe’s [Interaction Bubbles](https://steamcommunity.com/sharedfiles/filedetails/?id=1516158345). It reduces the time RimWorld spends processing speech bubbles while preserving their appearance, settings and controls.
 
 # How It Works
 
@@ -65,7 +65,7 @@ Supports **RimWorld 1.6 and 1.7**. You can safely add or remove the patch mid-sa
 
 ### Load Order
 
-Harmony → Interaction Bubbles → Interaction Bubbles Optimized
+Harmony → Interaction Bubbles → Interaction Bubbles - Performance Patch
 
 # Building
 
