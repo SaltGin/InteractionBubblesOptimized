@@ -1,4 +1,4 @@
-# Interaction Bubbles - Performance Patch
+# Interaction Bubbles Performance Patch
 
 This lightweight Harmony patch requires Jaxe’s [Interaction Bubbles](https://steamcommunity.com/sharedfiles/filedetails/?id=1516158345). It reduces the time RimWorld spends processing speech bubbles while preserving their appearance, settings and controls.
 
@@ -15,7 +15,7 @@ Interaction Bubbles (IB) still controls which bubbles appear, where they go and 
 
 ### 1. Skip unnecessary GUI events
 
-Suppose a frame has a `Layout` event followed by a `Repaint`. Both still reach IB’s GUI callback. With bubbles on screen, [ShouldDraw](Source/Bootstrap.cs#L62-L63) reduces two passes through the drawing logic to one. With an empty bubble dictionary, both events stop before the camera check.
+Suppose a frame has a `Layout` event followed by a `Repaint`. Both still reach IB’s GUI callback. With bubbles on screen, [ShouldDraw](Source/Bootstrap.cs#L79-L80) reduces two passes through the drawing logic to one. With an empty bubble dictionary, both events stop before the camera check.
 
 ```csharp
 private static bool ShouldDraw(Dictionary<Pawn, List<Bubble>> ___Dictionary) =>
@@ -24,7 +24,7 @@ private static bool ShouldDraw(Dictionary<Pawn, List<Bubble>> ___Dictionary) =>
 
 ### 2. Put the newest message first
 
-A pawn has three messages from ticks `100, 120, 140`. [Snapshot](Source/Bootstrap.cs#L66-L81) verifies their order with two comparisons, then reverses a copy to produce `140, 120, 100`. Each repaint still needs one array for this pawn, but skips LINQ’s temporary sorting buffers.
+A pawn has three messages from ticks `100, 120, 140`. [Snapshot](Source/Bootstrap.cs#L83-L98) verifies their order with two comparisons, then reverses a copy to produce `140, 120, 100`. Each repaint still needs one array for this pawn, but skips LINQ’s temporary sorting buffers.
 
 ```csharp
 var copy = list.ToArray();
@@ -36,7 +36,7 @@ The copy lets IB remove expired bubbles from the live list during traversal. For
 
 ### 3. Measure the same text once
 
-Imagine a pawn walking across the screen with the same bubble for 120 repaints. With unchanged settings and scale, IB calls [`CalcSize` and `CalcHeight`](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L104-L109) 120 times each. The patch calls each once, reuses the dimensions for the next 119 repaints and still updates the position every time.
+At 200 repaints per second, IB [measures the same bubble](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L104-L109) **200 times in one second**. The patch measures it **once** and reuses the result until the text, settings or scale change.
 
 [Changed](Source/Layout.cs#L25-L34) remembers the last layout for each bubble using seven inputs.
 
@@ -65,7 +65,7 @@ Supports **RimWorld 1.6 and 1.7**. You can safely add or remove the patch mid-sa
 
 ### Load Order
 
-Harmony → Interaction Bubbles → Interaction Bubbles - Performance Patch
+Harmony → Interaction Bubbles → Interaction Bubbles Performance Patch
 
 # Building
 

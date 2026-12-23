@@ -8,7 +8,7 @@ using HarmonyLib;
 using UnityEngine;
 using Verse;
 
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion(IBOptimized.Hooks.PatchVersion + ".0")]
 
 namespace IBOptimized;
 
@@ -16,10 +16,25 @@ public sealed class IBOptimizedMod : Mod
 {
     public IBOptimizedMod(ModContentPack pack) : base(pack)
     {
+#if RW16
+        // Mono can initialize IB's texture fields while Harmony compiles Bubble.Draw.
+        // Mod constructors run on the loader thread, before queued textures are ready.
+        LongEventHandler.ExecuteWhenFinished(Enable);
+#else
+        Enable();
+#endif
+    }
+
+    private static void Enable()
+    {
         try
         {
+#if RW16
+            if (!UnityData.IsInMainThread)
+                throw new InvalidOperationException("Cannot patch IB drawing off the Unity main thread.");
+#endif
             Hooks.Install();
-            Log.Message("[IB Optimized] 1.1.1 enabled for Interaction Bubbles " + Hooks.IBVersion + ".");
+            Log.Message("[IB Optimized] " + Hooks.PatchVersion + " enabled for Interaction Bubbles " + Hooks.IBVersion + ".");
         }
         catch (Exception ex)
         {
@@ -32,8 +47,10 @@ internal static class Hooks
 {
     private const string Owner = "saltgin.interactionbubbles.optimized";
 #if RW16
+    internal const string PatchVersion = "1.1.2";
     internal const string IBVersion = "4.2.0.0";
 #else
+    internal const string PatchVersion = "1.1.1";
     internal const string IBVersion = "4.3.0.0";
 #endif
 
