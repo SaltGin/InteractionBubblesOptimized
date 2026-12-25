@@ -13,18 +13,22 @@ Interaction Bubbles (IB) still controls which bubbles appear, where they go and 
 | [Size a bubble](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L56-L60) | Scale font → measure text → set padding | Scale font → reuse dimensions or set padding and measure |
 | [Paint a bubble](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L66-L88) | Check opacity → draw background and text | Check opacity → check screen bounds → draw if visible |
 
-### 1. Skip unnecessary GUI events
+### 1. Skip bubble processing outside repaints
 
-Suppose a frame has a `Layout` event followed by a `Repaint`. Both still reach IB’s GUI callback. With bubbles on screen, [ShouldDraw](Source/Bootstrap.cs#L79-L80) reduces two passes through the drawing logic to one. With an empty bubble dictionary, both events stop before the camera check.
+RimWorld can call IB several times per frame. Even a single mouse click or keypress can make unpatched IB process the same bubbles again. Only `Repaint` draws bubbles on screen, yet IB can check the camera zoom, sort pawns and messages, and measure text on each call.
+
+In a frame with just `Layout` and `Repaint`, [ShouldDraw](Source/Bootstrap.cs#L79-L80) cuts two passes down to one. Skipping the `Layout` pass saves CPU time and avoids allocating temporary arrays for sorting. If IB has no bubbles, both calls stop before the camera check.
 
 ```csharp
 private static bool ShouldDraw(Dictionary<Pawn, List<Bubble>> ___Dictionary) =>
     Event.current?.type == EventType.Repaint && ___Dictionary.Count != 0;
 ```
 
-### 2. Put the newest message first
+### 2. Skip sorting when messages arrive in order
 
-A pawn has three messages from ticks `100, 120, 140`. [Snapshot](Source/Bootstrap.cs#L83-L98) verifies their order with two comparisons, then reverses a copy to produce `140, 120, 100`. Each repaint still needs one array for this pawn, but skips LINQ’s temporary sorting buffers.
+To draw the newest message first, IB uses LINQ’s [`OrderByDescending`](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubbler.cs#L74-L90) on every repaint. Even if a pawn’s messages stay the same, each sort repeats the comparisons and allocates temporary buffers.
+
+For messages from ticks `100, 120, 140`, [Snapshot](Source/Bootstrap.cs#L83-L98) checks that `100 < 120 < 140`, then reverses a copy to get `140, 120, 100`. This skips the sort and its temporary buffers.
 
 ```csharp
 var copy = list.ToArray();
@@ -32,11 +36,11 @@ Array.Reverse(copy);
 return copy;
 ```
 
-The copy lets IB remove expired bubbles from the live list during traversal. For `100, 120A, 120B`, reversing would swap A and B. The patch keeps IB’s stable sort for ties and out-of-order messages, yielding `120A, 120B, 100`.
+The copy lets IB safely remove expired messages from the original list while drawing. If two messages share a tick or arrive out of order, the patch uses IB’s original sort. This keeps `120A` before `120B` when both arrive at tick `120`.
 
 ### 3. Measure the same text once
 
-At 200 repaints per second, IB [measures the same bubble](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L104-L109) **200 times in one second**. The patch measures it **once** and reuses the result until the text, settings or scale change.
+IB [measures the same bubble](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L104-L109) on every repaint, typically once per frame. At 200 FPS, that’s 200 measurements per second from repaints alone. The patch measures it once and reuses the result until the text, settings or scale change.
 
 [Changed](Source/Layout.cs#L25-L34) remembers the last layout for each bubble using seven inputs.
 
@@ -48,16 +52,18 @@ if (state.Key == key) return false;
 
 A small zoom change can round to the same font size and keep the same effective scale. When an input changes, the patch [applies the new padding before measuring](Source/Layout.cs#L48-L59) so the saved dimensions include the correct padding.
 
-### 4. Skip drawing beyond the screen edge
+### 4. Skip drawing off-screen bubbles
 
-Pan the camera until a pawn leaves the screen but part of its bubble remains visible. [OnScreen](Source/Layout.cs#L36-L37) checks the bubble’s final rectangle, so the visible portion still draws.
+When you pan away from a conversation, IB can still try to draw bubbles you can no longer see. [IB 4.3](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L30-L84) draws two background layers with nine pieces each, then adds the text. That’s 18 calls to `DrawTexturePart` and one to `GUI.Label` per bubble on every repaint.
+
+[OnScreen](Source/Layout.cs#L36-L37) checks the bubble’s edges, so a bubble can remain visible even after the pawn leaves the screen. Once the entire bubble moves beyond a one-unit margin around the screen, the patch [skips all 19 calls](Source/Layout.cs#L61-L77).
 
 ```csharp
 private static bool OnScreen(Rect r) => r.xMax >= -1 && r.yMax >= -1 &&
     r.xMin <= UI.screenWidth + 1 && r.yMin <= UI.screenHeight + 1;
 ```
 
-Once the bubble clears the one-unit margin, the patch [skips both background layers and the text](Source/Layout.cs#L61-L77). In [IB 4.3](https://github.com/Jaxe-Dev/Bubbles/blob/9945a12ca8a82030c89cb725cefd960599d17a41/source/Core/Bubble.cs#L30-L84), each layer has nine pieces. That saves 18 calls to `DrawTexturePart` and one to `GUI.Label` per off-screen bubble that would otherwise be drawn on each repaint. IB still checks fading and Shift-hover first, so expired bubbles can be removed off screen.
+IB handles fading and Shift-hover first, so off-screen bubbles still expire normally.
 
 # Compatibility
 
